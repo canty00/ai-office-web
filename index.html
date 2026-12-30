@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<meta name="theme-color" content="#B2C7D9" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#191C21" media="(prefers-color-scheme: dark)" />
+<title>AI 비서실</title>
+<style>
+  :root {
+    --bg: #B2C7D9;
+    --surface: #FFFFFF;
+    --text: #191919;
+    --muted: #5B6470;
+    --chat-muted: #3D4957;
+    --line: rgba(0, 0, 0, 0.08);
+    --field: #F1F3F5;
+    --field-text: #191919;
+    --chip: rgba(255, 255, 255, 0.72);
+    --chip-text: #2B3440;
+    --me-bg: #FEE500;
+    --me-text: #191919;
+    --pickle-bg: #CFF3E4;
+    --muse-bg: #E5DCFF;
+    --agent-text: #1B1B1B;
+    --wait-bg: rgba(255, 255, 255, 0.72);
+    --wait-text: #3A4654;
+    --card-shadow: 0 12px 40px rgba(0, 0, 0, 0.15);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #191C21;
+      --surface: #23272E;
+      --text: #F1F3F5;
+      --muted: #9AA3AF;
+      --chat-muted: #9AA3AF;
+      --line: rgba(255, 255, 255, 0.08);
+      --field: #2E333B;
+      --field-text: #F1F3F5;
+      --chip: rgba(255, 255, 255, 0.12);
+      --chip-text: #E5E7EB;
+      /* 말풍선 색은 라이트와 동일하게 유지(어두운 글씨라 대비가 충분함, 카톡 다크모드와 같은 방식) */
+      --wait-bg: rgba(255, 255, 255, 0.10);
+      --wait-text: #E5E7EB;
+      --card-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 15px;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button { font-family: inherit; }
+
+  /* ---------- 로그인 화면 ---------- */
+  #login-screen {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 20px;
+    height: 100vh;
+    height: 100dvh;
+  }
+  .login-card {
+    width: 100%;
+    max-width: 340px;
+    background: var(--surface);
+    border-radius: 24px;
+    padding: 28px 22px 20px;
+    box-shadow: var(--card-shadow);
+    text-align: center;
+  }
+  .login-logo { font-size: 40px; line-height: 1; margin-bottom: 10px; }
+  .login-card h1 { font-size: 22px; margin: 0 0 4px; font-weight: 800; letter-spacing: -0.02em; }
+  .login-sub { margin: 0 0 20px; color: var(--muted); font-size: 13px; }
+  #password-input {
+    width: 100%;
+    height: 48px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    background: var(--field);
+    color: var(--field-text);
+    padding: 0 14px;
+    font-size: 16px;
+    font-family: inherit;
+    outline: none;
+    margin-bottom: 10px;
+  }
+  #password-input:focus { border-color: #F2D600; box-shadow: 0 0 0 3px rgba(254, 229, 0, 0.35); }
+  #login-btn {
+    width: 100%;
+    height: 48px;
+    border: 0;
+    border-radius: 14px;
+    background: #FEE500;
+    color: #191919;
+    font-size: 16px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  #login-btn:disabled { opacity: 0.6; cursor: default; }
+  .login-msg { min-height: 18px; margin: 12px 0 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+  .login-msg.error { color: #E5484D; }
+  .config-warning {
+    margin: 12px 0 0;
+    font-size: 12px;
+    color: #8A5A00;
+    background: rgba(254, 229, 0, 0.22);
+    padding: 8px 10px;
+    border-radius: 10px;
+    text-align: left;
+    line-height: 1.5;
+  }
+  @media (prefers-color-scheme: dark) {
+    .config-warning { color: #FFD86B; background: rgba(254, 229, 0, 0.12); }
+  }
+
+  /* ---------- 채팅 화면 ---------- */
+  #chat-screen {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 520px;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0 auto;
+    overflow: hidden;
+  }
+  @media (min-width: 560px) {
+    #chat-screen { box-shadow: 0 0 50px rgba(0, 0, 0, 0.18); border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+  }
+
+  .topbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .title-wrap { min-width: 0; flex: 1 1 auto; }
+  .topbar h1 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; }
+  .status-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--muted);
+    min-width: 0;
+  }
+  #status-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #9CA3AF; flex: 0 0 auto; }
+  .dot.online { background: #22C55E; }
+  .dot.offline { background: #EF4444; }
+  .status-bar.is-pending .dot.online { background: #F59E0B; animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  #sync-time { font-size: 11px; color: var(--chat-muted); flex: 0 0 auto; margin-left: auto; }
+  #logout-btn {
+    flex: 0 0 auto;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 6px 11px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .feed {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: 14px 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .row { display: flex; flex-direction: column; max-width: 84%; }
+  .row.right { align-self: flex-end; align-items: flex-end; }
+  .row.left { align-self: flex-start; align-items: flex-start; }
+  .bubble {
+    padding: 9px 12px;
+    border-radius: 16px;
+    font-size: 15px;
+    line-height: 1.48;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    max-width: 100%;
+  }
+  .bubble.me { background: var(--me-bg); color: var(--me-text); border-bottom-right-radius: 5px; white-space: pre-wrap; }
+  .bubble.pickle { background: var(--pickle-bg); color: var(--agent-text); border-bottom-left-radius: 5px; }
+  .bubble.muse { background: var(--muse-bg); color: var(--agent-text); border-bottom-left-radius: 5px; }
+  .bubble.waiting { background: var(--wait-bg); color: var(--wait-text); }
+  .bubble-text { white-space: pre-wrap; }
+  .name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--chat-muted);
+    margin: 0 4px 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--chip);
+    color: var(--chip-text);
+  }
+  .meta { font-size: 11px; color: var(--chat-muted); margin: 4px 4px 0; }
+
+  .ctx { margin: 0 0 6px; font-size: 12px; }
+  .ctx summary { cursor: pointer; list-style: none; font-weight: 700; padding: 2px 0; color: #5B4B8A; }
+  .bubble.pickle .ctx summary { color: #1F6B52; }
+  .ctx summary::-webkit-details-marker { display: none; }
+  .ctx summary::before { content: "\25B8  "; }
+  .ctx[open] summary::before { content: "\25BE  "; }
+  .ctx-body {
+    margin-top: 5px;
+    padding: 6px 8px;
+    border-left: 3px solid rgba(0, 0, 0, 0.14);
+    background: rgba(0, 0, 0, 0.05);
+    border-radius: 8px;
+    color: #333333;
+    white-space: pre-wrap;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .waiting-text { display: flex; align-items: center; gap: 6px; }
+  .typing { display: inline-flex; gap: 3px; align-items: center; }
+  .typing i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.35;
+    animation: blink 1.2s infinite ease-in-out;
+  }
+  .typing i:nth-child(2) { animation-delay: 0.2s; }
+  .typing i:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes blink {
+    0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+    40% { opacity: 1; transform: translateY(-2px); }
+  }
+
+  .empty { margin: auto 8px; text-align: center; padding: 28px 10px; color: var(--chat-muted); }
+  .empty-title {
+    font-weight: 800;
+    font-size: 15px;
+    color: var(--text);
+    background: var(--surface);
+    display: inline-block;
+    padding: 7px 14px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .empty-desc { font-size: 13px; line-height: 1.6; }
+
+  /* ---------- 입력창 ---------- */
+  .composer {
+    flex: 0 0 auto;
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .targets { display: flex; gap: 6px; }
+  .target-btn {
+    flex: 1 1 0;
+    height: 34px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    padding: 0 6px;
+  }
+  .target-btn.active[data-target="muse"] { background: #E5DCFF; color: #1B1B1B; border-color: transparent; }
+  .target-btn.active[data-target="pickle"] { background: #CFF3E4; color: #1B1B1B; border-color: transparent; }
+  .target-btn.active[data-target="meeting"] { background: #FEE500; color: #191919; border-color: transparent; }
+
+  .meeting-turns { display: flex; align-items: center; gap: 6px; padding: 0 2px; }
+  .meeting-turns .label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+  .turn-pill {
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .turn-pill.active { background: var(--text); color: var(--surface); border-color: transparent; }
+
+  .input-row { display: flex; align-items: flex-end; gap: 6px; }
+  #message-input {
+    flex: 1 1 auto;
+    min-height: 40px;
+    max-height: 120px;
+    resize: none;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--field);
+    color: var(--field-text);
+    padding: 9px 13px;
+    font-size: 15px;
+    line-height: 1.4;
+    font-family: inherit;
+    outline: none;
+  }
+  #message-input:focus { border-color: rgba(242, 214, 0, 0.9); }
+  #send-btn {
+    flex: 0 0 auto;
+    height: 40px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 18px;
+    background: #FEE500;
+    color: #191919;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  #send-btn:disabled { opacity: 0.55; cursor: default; }
+
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 150px;
+    transform: translateX(-50%);
+    background: rgba(20, 20, 20, 0.88);
+    color: #FFFFFF;
+    font-size: 13px;
+    padding: 8px 14px;
+    border-radius: 12px;
+    max-width: 86%;
+    text-align: center;
+    z-index: 20;
+    line-height: 1.4;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .typing i, .dot.online { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 로그인 화면 -->
+<section id="login-screen">
+  <div class="login-card">
+    <div class="login-logo" aria-hidden="true">🤖</div>
+    <h1>AI 비서실</h1>
+    <p class="login-sub">피클 · 메타 뮤즈 · 재남님 3인 회의실</p>
+    <form id="login-form" autocomplete="off">
+      <input id="password-input" type="password" placeholder="비밀번호" autocomplete="current-password" aria-label="비밀번호" />
+      <button id="login-btn" type="submit">입장</button>
+    </form>
+    <p id="login-msg" class="login-msg" role="status"></p>
+    <p id="config-warning" class="config-warning" hidden>config.js의 RELAY_URL이 비어 있어요. Render에 배포한 릴레이 주소를 config.js에 넣어 주세요.</p>
+  </div>
+</section>
+
+<!-- 채팅 화면 -->
+<section id="chat-screen" hidden>
+  <header class="topbar">
+    <div class="title-wrap">
+      <h1>AI 비서실</h1>
+      <div id="status-bar" class="status-bar">
+        <span id="status-dot" class="dot"></span>
+        <span id="status-text">연결 중…</span>
+        <span id="sync-time"></span>
+      </div>
+    </div>
+    <button id="logout-btn" type="button">나가기</button>
+  </header>
+
+  <main id="feed" class="feed" role="log" aria-label="대화"></main>
+
+  <form id="composer" class="composer" autocomplete="off">
+    <div class="targets" role="group" aria-label="대상 선택">
+      <button type="button" class="target-btn" data-target="muse" aria-pressed="false">뮤즈에게</button>
+      <button type="button" class="target-btn" data-target="pickle" aria-pressed="false">피클에게</button>
+      <button type="button" class="target-btn" data-target="meeting" aria-pressed="false">자동 회의</button>
+    </div>
+    <div id="meeting-turns" class="meeting-turns" hidden>
+      <span class="label">회의 턴 수</span>
+      <button type="button" class="turn-pill" data-turns="4" aria-pressed="false">4턴</button>
+      <button type="button" class="turn-pill" data-turns="6" aria-pressed="false">6턴</button>
+      <button type="button" class="turn-pill" data-turns="8" aria-pressed="false">8턴</button>
+    </div>
+    <div class="input-row">
+      <textarea id="message-input" rows="1" maxlength="4000" placeholder="피클AI에게 보낼 지시" aria-label="메시지"></textarea>
+      <button id="send-btn" type="submit">전송</button>
+    </div>
+  </form>
+
+  <div id="toast" class="toast" role="alert" hidden></div>
+</section>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  // ---------- 설정 / 상수 ----------
+  var cfg = window.AI_OFFICE_CONFIG || {};
+  var RELAY_URL = String(cfg.RELAY_URL || "").trim().replace(/\/+$/, "");
+  var TOKEN_KEY = "ai_office_session_token";
+  var POLL_MS = 26000; // 25~28초 주기 피드 동기화
+  var SPEAKER_NAME = { pickle: "피클 AI", muse: "메타 뮤즈" };
+
+  // ---------- 상태 ----------
+  var token = "";
+  var items = [];
+  var lastSignature = "";
+  var currentTarget = "pickle";
+  var meetingTurns = 4;
+  var sending = false;
+  var feedLoading = false;
+  var pollTimer = null;
+  var forceScrollOnce = false;
+  var renderedOnce = false;
+  var ackInFlight = {};
+  var toastTimer = null;
+
+  // ---------- 요소 ----------
+  var loginScreen = document.getElementById("login-screen");
+  var loginForm = document.getElementById("login-form");
+  var passwordInput = document.getElementById("password-input");
+  var loginBtn = document.getElementById("login-btn");
+  var loginMsg = document.getElementById("login-msg");
+  var configWarning = document.getElementById("config-warning");
+
+  var chatScreen = document.getElementById("chat-screen");
+  var statusBar = document.getElementById("status-bar");
+  var statusDot = document.getElementById("status-dot");
+  var statusText = document.getElementById("status-text");
+  var syncTime = document.getElementById("sync-time");
+  var logoutBtn = document.getElementById("logout-btn");
+  var feedEl = document.getElementById("feed");
+  var composer = document.getElementById("composer");
+  var msgInput = document.getElementById("message-input");
+  var sendBtn = document.getElementById("send-btn");
+  var meetingTurnsRow = document.getElementById("meeting-turns");
+  var toastEl = document.getElementById("toast");
+  var targetButtons = document.querySelectorAll(".target-btn");
+  var turnButtons = document.querySelectorAll(".turn-pill");
+
+  // ---------- API ----------
+  function apiUrl(path) {
+    return RELAY_URL + path;
+  }
+
+  function api(path, opts) {
+    opts = opts || {};
+    var headers = { "Accept": "application/json" };
+    if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+    if (opts.auth !== false && token) headers["Authorization"] = "Bearer " + token;
+    var init = {
+      method: opts.method || "GET",
+      headers: headers,
+      cache: "no-store"
+    };
+    if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+    return fetch(apiUrl(path), init).then(function (res) {
+      return res.text().then(function (text) {
+        var data = null;
+        if (text) {
+          try { data = JSON.parse(text); } catch (e) { data = null; }
+        }
+        if (!res.ok) {
+          var msg = "요청에 실패했어요 (" + res.status + ")";
+          if (data && data.detail) {
+            msg = typeof data.detail === "string" ? data.detail : "입력값을 확인해 주세요.";
+          }
+          if (res.status === 429) msg = "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.";
+          if (res.status === 503) msg = "서버 설정이 아직 끝나지 않았어요. 관리자에게 알려 주세요.";
+          var err = new Error(msg);
+          err.status = res.status;
+          throw err;
+        }
+        return data;
+      });
+    });
+  }
+
+  // ---------- 화면 전환 ----------
+  function setLoginMessage(text, isError) {
+    loginMsg.textContent = text || "";
+    loginMsg.className = "login-msg" + (isError ? " error" : "");
+  }
+
+  function showLogin(message, isError) {
+    stopPolling();
+    chatScreen.hidden = true;
+    loginScreen.hidden = false;
+    setLoginMessage(message || "", !!isError);
+    try { passwordInput.focus(); } catch (e) {}
+  }
+
+  function enterChat() {
+    loginScreen.hidden = true;
+    chatScreen.hidden = false;
+    scrollToBottom();
+  }
+
+  function handleUnauthorized(message) {
+    token = "";
+    lastSignature = "";
+    items = [];
+    renderedOnce = false;
+    try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
+    showLogin(message || "세션이 만료됐어요. 다시 로그인해 주세요.", true);
+  }
+
+  function setLoginBusy(busy) {
+    loginBtn.disabled = busy;
+    loginBtn.textContent = busy ? "확인 중…" : "입장";
+  }
+
+  // ---------- 로그인 ----------
+  loginForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var pw = passwordInput.value;
+    if (!pw) {
+      setLoginMessage("비밀번호를 입력해 주세요.", true);
+      return;
+    }
+    setLoginBusy(true);
+    setLoginMessage("", false);
+    api("/api/auth/login", { method: "POST", body: { password: pw }, auth: false })
+      .then(function (data) {
+        token = (data && data.token) || "";
+        try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) {}
+        passwordInput.value = "";
+        lastSignature = "";
+        renderedOnce = false;
+        enterChat();
+        startPolling();
+        loadFeed();
+      })
+      .catch(function (err) {
+        if (err.status === 401) setLoginMessage("비밀번호가 올바르지 않아요.", true);
+        else setLoginMessage(err.message || "로그인에 실패했어요.", true);
+      })
+      .finally(function () {
+        setLoginBusy(false);
+      });
+  });
+
+  logoutBtn.addEventListener("click", function () {
+    handleUnauthorized("로그아웃했어요.");
+  });
+
+  // ---------- 피드 동기화 ----------
+  function startPolling() {
+    stopPolling();
+    pollTimer = window.setInterval(function () {
+      if (!document.hidden && token && !chatScreen.hidden) loadFeed();
+    }, POLL_MS);
+  }
+
+  function stopPolling() {
+    if (pollTimer) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  function loadFeed() {
+    if (feedLoading) return;
+    feedLoading = true;
+    api("/api/agent-chat/feed")
+      .then(function (data) {
+        feedLoading = false;
+        setConnection(true);
+        items = data && Array.isArray(data.items) ? data.items : [];
+        updateStatus(data || {});
+        renderFeed();
+        ackDisplayed();
+        updateSyncTime();
+      })
+      .catch(function (err) {
+        feedLoading = false;
+        if (err.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        setConnection(false);
+      });
+  }
+
+  function setConnection(ok) {
+    if (ok) {
+      statusDot.className = "dot online";
+    } else {
+      statusDot.className = "dot offline";
+      statusBar.className = "status-bar is-offline";
+      statusText.textContent = "연결이 끊겼어요 · 다시 시도 중";
+    }
+  }
+
+  function updateStatus(data) {
+    var forPickle = typeof data.pending_for_pickle === "number" ? data.pending_for_pickle : 0;
+    var forMuse = typeof data.pending_for_muse === "number" ? data.pending_for_muse : 0;
+    var text;
+    if (forPickle > 0 && forMuse > 0) text = "피클AI · 메타 뮤즈에게 전달 중";
+    else if (forPickle > 0) text = "피클AI에게 전달 중";
+    else if (forMuse > 0) text = "메타 뮤즈에게 전달 중";
+    else text = "다음 답변을 기다려요";
+    statusText.textContent = text;
+    statusBar.className = "status-bar" + ((forPickle + forMuse) > 0 ? " is-pending" : "");
+    if (statusDot.className.indexOf("online") === -1) statusDot.className = "dot online";
+  }
+
+  function updateSyncTime() {
+    var d = new Date();
+    syncTime.textContent = formatTime(d.toISOString()) + " 확인";
+  }
+
+  // ---------- 표시 도우미 ----------
+  function formatTime(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    var hh = String(d.getHours()).padStart(2, "0");
+    var mm = String(d.getMinutes()).padStart(2, "0");
+    return hh + ":" + mm;
+  }
+
+  function isNearBottom() {
+    return feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 90;
+  }
+
+  function scrollToBottom() {
+    feedEl.scrollTop = feedEl.scrollHeight;
+  }
+
+  function parseMeeting(it) {
+    var msg = String(it.message || "");
+    var lines = msg.split("\n");
+    var headerLine = lines[0] || "";
+    var turn = it.turn_index;
+    var max = it.max_turns;
+    var topic = it.topic || "";
+    var m = /^\[자동 회의 (\d+)\/(\d+)\]\s*(.*)$/.exec(headerLine);
+    if (m) {
+      if (!turn) turn = parseInt(m[1], 10);
+      if (!max) max = parseInt(m[2], 10);
+      if (!topic) topic = (m[3] || "").replace(/^주제\s*[:：]\s*/, "").trim();
+    }
+    var prev = "";
+    var marker = "(직전 의견)";
+    var idx = msg.indexOf(marker);
+    if (idx >= 0) prev = msg.slice(idx + marker.length).trim();
+    return {
+      turn: turn || 1,
+      max: max || 1,
+      topic: topic,
+      prev: prev,
+      headerLine: headerLine
+    };
+  }
+
+  // ---------- 렌더링 ----------
+  function renderFeed() {
+    var sig = JSON.stringify(items);
+    if (sig === lastSignature) {
+      return;
+    }
+    lastSignature = sig;
+    var wasAtBottom = isNearBottom();
+    feedEl.textContent = "";
+    if (!items.length) {
+      feedEl.appendChild(buildEmptyState());
+    } else {
+      items.forEach(function (it) {
+        appendItem(it);
+      });
+    }
+    if (wasAtBottom || forceScrollOnce || !renderedOnce) {
+      scrollToBottom();
+    }
+    forceScrollOnce = false;
+    renderedOnce = true;
+  }
+
+  function buildEmptyState() {
+    var div = document.createElement("div");
+    div.className = "empty";
+    var title = document.createElement("div");
+    title.className = "empty-title";
+    title.textContent = "아직 대화가 없어요";
+    var desc = document.createElement("div");
+    desc.className = "empty-desc";
+    desc.textContent = "아래에서 피클AI나 메타 뮤즈에게 첫 메시지를 보내 보세요. '자동 회의'를 고르면 두 AI가 주제를 놓고 번갈아 이야기해요.";
+    div.appendChild(title);
+    div.appendChild(desc);
+    return div;
+  }
+
+  function appendMeBubble(text, metaText) {
+    var row = document.createElement("div");
+    row.className = "row right";
+    var bubble = document.createElement("div");
+    bubble.className = "bubble me";
+    bubble.textContent = text == null ? "" : String(text);
+    row.appendChild(bubble);
+    if (metaText) {
+      var meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = metaText;
+      row.appendChild(meta);
+    }
+    feedEl.appendChild(row);
+  }
+
+  function appendAgentBubble(it, speaker, info) {
+    var row = document.createElement("div");
+    row.className = "row left";
+
+    var nameRow = document.createElement("div");
+    nameRow.className = "name";
+    nameRow.appendChild(document.createTextNode(SPEAKER_NAME[speaker]));
+    if (info) {
+      var badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = "회의 " + info.turn + "/" + info.max;
+      nameRow.appendChild(badge);
+    }
+    row.appendChild(nameRow);
+
+    var bubble = document.createElement("div");
+    bubble.className = "bubble " + speaker + (it.status === "done" ? "" : " waiting");
+
+    if (info) {
+      // [자동 회의 n/N] 주제 … 머리말과 (직전 의견)은 접어서 보여준다
+      var details = document.createElement("details");
+      details.className = "ctx";
+      var summary = document.createElement("summary");
+      summary.textContent = "주제: " + (info.topic || "") + (info.prev ? " · 직전 의견 보기" : "");
+      details.appendChild(summary);
+      var ctxBody = document.createElement("div");
+      ctxBody.className = "ctx-body";
+      ctxBody.textContent = info.headerLine + (info.prev ? "\n\n(직전 의견) " + info.prev : "");
+      details.appendChild(ctxBody);
+      bubble.appendChild(details);
+    }
+
+    if (it.status === "done") {
+      var textDiv = document.createElement("div");
+      textDiv.className = "bubble-text";
+      textDiv.textContent = it.reply == null ? "" : String(it.reply);
+      bubble.appendChild(textDiv);
+    } else {
+      var waitDiv = document.createElement("div");
+      waitDiv.className = "bubble-text waiting-text";
+      waitDiv.appendChild(document.createTextNode(info ? "회의 의견 작성 중" : "답변 작성 중"));
+      var dots = document.createElement("span");
+      dots.className = "typing";
+      dots.appendChild(document.createElement("i"));
+      dots.appendChild(document.createElement("i"));
+      dots.appendChild(document.createElement("i"));
+      waitDiv.appendChild(dots);
+      bubble.appendChild(waitDiv);
+    }
+    row.appendChild(bubble);
+
+    var meta = document.createElement("div");
+    meta.className = "meta";
+    if (it.status === "done") {
+      meta.textContent = formatTime(it.replied_at || it.created_at);
+    } else {
+      meta.textContent = formatTime(it.created_at) + " · 대기 중";
+    }
+    row.appendChild(meta);
+
+    feedEl.appendChild(row);
+  }
+
+  function appendItem(it) {
+    var isMeeting = !!it.meeting_id;
+    var isAgentRoom = it.source === "agent-room";
+    var isPickleSource = it.source === "pickle";
+    var isWebSource = it.source === "web";
+
+    if (!isMeeting) {
+      // 내가 보낸 메시지 (오른쪽 노랑) + 상대 AI 답변/대기 말풍선
+      if (isWebSource || isPickleSource) {
+        var metaText = formatTime(it.created_at) + (it.status === "done" ? " · 답변 완료" : " · 전달됨");
+        appendMeBubble(it.message, metaText);
+      }
+      var speaker = isWebSource ? "muse" : "pickle";
+      appendAgentBubble(it, speaker, null);
+      return;
+    }
+
+    // 자동 회의 턴
+    var info = parseMeeting(it);
+    if (info.turn === 1) {
+      appendMeBubble(
+        info.topic || it.topic || it.message,
+        formatTime(it.created_at) + " · 자동 회의 시작 (" + info.max + "턴)"
+      );
+    }
+    var meetingSpeaker = isAgentRoom ? "muse" : "pickle";
+    appendAgentBubble(it, meetingSpeaker, info);
+  }
+
+  // 화면에 표시된 완료 항목은 acked=true 로 알려 준다 (오래된 항목 정리 기준).
+  function ackDisplayed() {
+    items.forEach(function (it) {
+      if (it.status !== "done" || it.acked || ackInFlight[it.id]) return;
+      ackInFlight[it.id] = true;
+      api("/api/muse-chat/ack", { method: "POST", body: { id: it.id } })
+        .then(function () {
+          delete ackInFlight[it.id];
+          it.acked = true;
+        })
+        .catch(function (err) {
+          delete ackInFlight[it.id];
+          if (err.status === 401) handleUnauthorized();
+        });
+    });
+  }
+
+  // ---------- 입력창 ----------
+  function updateTargetUI() {
+    targetButtons.forEach(function (btn) {
+      var active = btn.getAttribute("data-target") === currentTarget;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    meetingTurnsRow.hidden = currentTarget !== "meeting";
+    updateTurnsUI();
+    updatePlaceholder();
+  }
+
+  function updateTurnsUI() {
+    turnButtons.forEach(function (btn) {
+      var active = parseInt(btn.getAttribute("data-turns"), 10) === meetingTurns;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function updatePlaceholder() {
+    if (currentTarget === "muse") msgInput.placeholder = "메타 뮤즈에게 보낼 메시지";
+    else if (currentTarget === "pickle") msgInput.placeholder = "피클AI에게 보낼 지시";
+    else msgInput.placeholder = "자동 회의 주제 또는 안건";
+  }
+
+  targetButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      currentTarget = btn.getAttribute("data-target");
+      updateTargetUI();
+    });
+  });
+
+  turnButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      meetingTurns = parseInt(btn.getAttribute("data-turns"), 10) || 4;
+      updateTurnsUI();
+    });
+  });
+
+  function autoGrow() {
+    msgInput.style.height = "auto";
+    var h = Math.min(msgInput.scrollHeight + 2, 120);
+    msgInput.style.height = h + "px";
+  }
+
+  msgInput.addEventListener("input", autoGrow);
+
+  msgInput.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || e.shiftKey) return;
+    if (e.isComposing || e.keyCode === 229) return;
+    if (window.innerWidth >= 700) {
+      e.preventDefault();
+      submitMessage();
+    }
+  });
+
+  composer.addEventListener("submit", function (e) {
+    e.preventDefault();
+    submitMessage();
+  });
+
+  function submitMessage() {
+    var text = msgInput.value.trim();
+    if (!text || sending) return;
+    sending = true;
+    sendBtn.disabled = true;
+    sendBtn.textContent = "…";
+    var payload = { message: text, target: currentTarget };
+    if (currentTarget === "meeting") payload.meeting_turns = meetingTurns;
+    api("/api/agent-chat/send", { method: "POST", body: payload })
+      .then(function () {
+        msgInput.value = "";
+        autoGrow();
+        forceScrollOnce = true;
+        loadFeed();
+      })
+      .catch(function (err) {
+        if (err.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        showToast(err.message || "전송에 실패했어요.");
+      })
+      .finally(function () {
+        sending = false;
+        sendBtn.disabled = false;
+        sendBtn.textContent = "전송";
+      });
+  }
+
+  function showToast(text) {
+    toastEl.textContent = text;
+    toastEl.hidden = false;
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () {
+      toastEl.hidden = true;
+    }, 3500);
+  }
+
+  // ---------- 시작 ----------
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && token && !chatScreen.hidden) loadFeed();
+  });
+
+  window.addEventListener("online", function () {
+    if (token && !chatScreen.hidden) loadFeed();
+  });
+
+  function init() {
+    if (!RELAY_URL) configWarning.hidden = false;
+    try { token = sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { token = ""; }
+    updateTargetUI();
+    if (token) {
+      enterChat();
+      startPolling();
+      loadFeed();
+    } else {
+      showLogin("", false);
+    }
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
