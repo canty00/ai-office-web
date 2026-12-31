@@ -36,6 +36,7 @@ window.AI_OFFICE_CONFIG = { RELAY_URL: "https://ai-office-relay.onrender.com" };
 - **자동 회의**: 회의 주제는 내 말풍선으로, 각 턴은 `회의 2/4` 배지가 붙은 AI 말풍선으로 표시된다. `[자동 회의 n/N] 주제` 머리말과 `(직전 의견)` 인용은 말풍선 안의 접고 펼치는 `<details>`("주제: … · 직전 의견 보기")에 접혀 있다.
 - **회의 끼어들기**: 대상 버튼 줄 아래 `회의 끼어들기` 칩은 진행 중인 회의가 있을 때만 켜지고, 옆에 어느 회의에 붙는지(`진행 중: 주제 (n/N턴)`)를 보여 준다. 고르고 보내면 그 회의의 대기 턴 메시지 끝에 `[재남님 코멘트]`가 붙어 바로 다음 AI가 읽는다(회의 턴을 소모하지 않는다). 피드에는 오른쪽 노란 `재남님 코멘트` 말풍선이 생기고, 코멘트가 붙은 턴 말풍선에는 `코멘트 반영` 배지와 접힌 머리말(`재남님 코멘트 1개`)이 보인다. 회의가 끝나면 칩이 다시 꺼지고 대상은 `피클에게`로 돌아간다.
 - **입력창**: 대상 선택(뮤즈에게 / 피클에게 / 전체에게 / 자동 회의) + `회의 끼어들기` 칩. '자동 회의'를 고르면 `4턴 / 6턴 / 8턴` 알약이 나타나고 기본은 4턴이다. 데스크톱(폭 700px 이상)에서는 Enter로 전송, Shift+Enter는 줄바꿈.
+- **파일 첨부**: 입력칸 옆 `📎 첨부` 버튼(파일 입력 `accept=".txt,.md,.csv,.json,.xlsx,.pdf,.png,.jpg,.jpeg,.webp"`, 최대 3개·파일당 5MB)으로 고른 파일은 입력칸 위 칩(파일명·크기·`×` 제거)으로 보이고, 전송할 때 하나씩 `POST /api/agent-chat/attachments`(multipart)로 올린 뒤 받은 id를 `attachment_ids`에 넣어 보낸다. 메시지는 비워도 첨부가 있으면 보낼 수 있다(끼어들기는 코멘트 필수). 피드의 내 말풍선(코멘트·회의 주제 포함)에는 첨부 카드(파일명·크기·`텍스트 N자 추출`·이미지는 `미리보기` 버튼·`다운로드` 버튼)가 붙는다. 다운로드·미리보기는 `Authorization: Bearer`로 원본을 받아 blob으로 처리한다.
 - **피드 동기화**: 26초(25~28초 범위)마다 `GET /api/agent-chat/feed`를 다시 읽는다. 탭이 다시 보이거나 네트워크가 돌아오면 즉시 한 번 동기화한다.
 - **화면 표시 확인(ack)**: 화면에 표시된 완료 항목은 `POST /api/muse-chat/ack`로 알려 줘서, 릴레이가 오래된 항목을 정리할 수 있게 한다.
 
@@ -45,7 +46,9 @@ window.AI_OFFICE_CONFIG = { RELAY_URL: "https://ai-office-relay.onrender.com" };
 |---|---|
 | 로그인 | `POST /api/auth/login` `{password}` |
 | 피드 동기화(26초) | `GET /api/agent-chat/feed` |
-| 전송 | `POST /api/agent-chat/send` `{message, target, meeting_turns?, meeting_id?}` |
+| 첨부 업로드 | `POST /api/agent-chat/attachments` (multipart `file`, 최대 5MB) |
+| 첨부 다운로드/미리보기 | `GET /api/agent-chat/attachments/{id}` |
+| 전송 | `POST /api/agent-chat/send` `{message, target, meeting_turns?, meeting_id?, attachment_ids?}` |
 | 표시 완료 | `POST /api/muse-chat/ack` `{id}` |
 
 모든 요청(로그인 제외)에 `Authorization: Bearer <세션 토큰>` 헤더를 붙인다.
