@@ -202,6 +202,8 @@
     max-width: 100%;
   }
   .bubble.me { background: var(--me-bg); color: var(--me-text); border-bottom-right-radius: 5px; white-space: pre-wrap; }
+  .bubble.me.note { border-top-right-radius: 16px; border-bottom-right-radius: 5px; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.18) inset, 0 1px 2px rgba(0, 0, 0, 0.08); }
+  .badge.note-badge { background: #FEE500; color: #191919; }
   .bubble.pickle { background: var(--pickle-bg); color: var(--agent-text); border-bottom-left-radius: 5px; }
   .bubble.muse { background: var(--muse-bg); color: var(--agent-text); border-bottom-left-radius: 5px; }
   .bubble.waiting { background: var(--wait-bg); color: var(--wait-text); }
@@ -301,6 +303,20 @@
   .target-btn.active[data-target="muse"] { background: #E5DCFF; color: #1B1B1B; border-color: transparent; }
   .target-btn.active[data-target="pickle"] { background: #CFF3E4; color: #1B1B1B; border-color: transparent; }
   .target-btn.active[data-target="meeting"] { background: #FEE500; color: #191919; border-color: transparent; }
+  .target-btn.active[data-target="all"] { background: #CFE6FF; color: #1B1B1B; border-color: transparent; }
+  .target-btn.active[data-target="interject"] { background: #FFDFA8; color: #1B1B1B; border-color: transparent; }
+
+  .interject-row { display: flex; align-items: center; gap: 8px; padding: 0 2px; min-width: 0; }
+  .interject-row .target-btn { flex: 0 0 auto; height: 28px; padding: 0 11px; font-size: 12px; }
+  .interject-row .target-btn:disabled { opacity: 0.45; cursor: default; }
+  .interject-info {
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
 
   .meeting-turns { display: flex; align-items: center; gap: 6px; padding: 0 2px; }
   .meeting-turns .label { font-size: 12px; color: var(--muted); margin-right: 2px; }
@@ -406,7 +422,12 @@
     <div class="targets" role="group" aria-label="대상 선택">
       <button type="button" class="target-btn" data-target="muse" aria-pressed="false">뮤즈에게</button>
       <button type="button" class="target-btn" data-target="pickle" aria-pressed="false">피클에게</button>
+      <button type="button" class="target-btn" data-target="all" aria-pressed="false">전체에게</button>
       <button type="button" class="target-btn" data-target="meeting" aria-pressed="false">자동 회의</button>
+    </div>
+    <div id="interject-row" class="interject-row">
+      <button type="button" id="interject-btn" class="target-btn interject-btn" data-target="interject" aria-pressed="false" disabled>회의 끼어들기</button>
+      <span id="interject-info" class="interject-info">진행 중인 회의가 없어요</span>
     </div>
     <div id="meeting-turns" class="meeting-turns" hidden>
       <span class="label">회의 턴 수</span>
@@ -441,6 +462,7 @@
   var lastSignature = "";
   var currentTarget = "pickle";
   var meetingTurns = 4;
+  var activeMeeting = null;
   var sending = false;
   var feedLoading = false;
   var pollTimer = null;
@@ -468,6 +490,8 @@
   var msgInput = document.getElementById("message-input");
   var sendBtn = document.getElementById("send-btn");
   var meetingTurnsRow = document.getElementById("meeting-turns");
+  var interjectBtn = document.getElementById("interject-btn");
+  var interjectInfo = document.getElementById("interject-info");
   var toastEl = document.getElementById("toast");
   var targetButtons = document.querySelectorAll(".target-btn");
   var turnButtons = document.querySelectorAll(".turn-pill");
@@ -534,8 +558,11 @@
     token = "";
     lastSignature = "";
     items = [];
+    activeMeeting = null;
     renderedOnce = false;
+    if (currentTarget === "interject") currentTarget = "pickle";
     try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
+    updateTargetUI();
     showLogin(message || "세션이 만료됐어요. 다시 로그인해 주세요.", true);
   }
 
@@ -601,8 +628,10 @@
         feedLoading = false;
         setConnection(true);
         items = data && Array.isArray(data.items) ? data.items : [];
+        activeMeeting = data && data.active_meeting && data.active_meeting.meeting_id ? data.active_meeting : null;
         updateStatus(data || {});
         renderFeed();
+        syncInterjectTarget();
         ackDisplayed();
         updateSyncTime();
       })
@@ -676,14 +705,28 @@
       if (!topic) topic = (m[3] || "").replace(/^주제\s*[:：]\s*/, "").trim();
     }
     var prev = "";
+    var comments = [];
     var marker = "(직전 의견)";
+    var commentMarker = "[재남님 코멘트]";
     var idx = msg.indexOf(marker);
-    if (idx >= 0) prev = msg.slice(idx + marker.length).trim();
+    // (직전 의견) 뒤(또는 없으면 머리말 뒤)에서 [재남님 코멘트] 블록들을 떼어낸다
+    var tail = idx >= 0 ? msg.slice(idx + marker.length) : msg.slice(headerLine.length);
+    var firstComment = tail.indexOf(commentMarker);
+    var mainPart = firstComment >= 0 ? tail.slice(0, firstComment) : tail;
+    if (firstComment >= 0) {
+      var parts = tail.slice(firstComment).split(commentMarker);
+      for (var i = 1; i < parts.length; i++) {
+        var c = parts[i].replace(/^\s+/, "").trim();
+        if (c) comments.push(c);
+      }
+    }
+    if (idx >= 0) prev = mainPart.trim();
     return {
       turn: turn || 1,
       max: max || 1,
       topic: topic,
       prev: prev,
+      comments: comments,
       headerLine: headerLine
     };
   }
@@ -700,8 +743,9 @@
     if (!items.length) {
       feedEl.appendChild(buildEmptyState());
     } else {
+      var seenBroadcasts = {};
       items.forEach(function (it) {
-        appendItem(it);
+        appendItem(it, seenBroadcasts);
       });
     }
     if (wasAtBottom || forceScrollOnce || !renderedOnce) {
@@ -719,7 +763,7 @@
     title.textContent = "아직 대화가 없어요";
     var desc = document.createElement("div");
     desc.className = "empty-desc";
-    desc.textContent = "아래에서 피클AI나 메타 뮤즈에게 첫 메시지를 보내 보세요. '자동 회의'를 고르면 두 AI가 주제를 놓고 번갈아 이야기해요.";
+    desc.textContent = "아래에서 피클AI나 메타 뮤즈에게 첫 메시지를 보내 보세요. '전체에게'를 고르면 두 AI가 한 번에 답하고, '자동 회의'를 고르면 두 AI가 주제를 놓고 번갈아 이야기해요. 회의 중간에 하고 싶은 말은 '회의 끼어들기'로 덧붙일 수 있어요.";
     div.appendChild(title);
     div.appendChild(desc);
     return div;
@@ -741,6 +785,28 @@
     feedEl.appendChild(row);
   }
 
+  function appendNoteBubble(it) {
+    // 자동 회의 중간에 재남님이 덧붙인 코멘트(회의 턴을 소모하지 않음)
+    var row = document.createElement("div");
+    row.className = "row right";
+    var nameRow = document.createElement("div");
+    nameRow.className = "name";
+    var badge = document.createElement("span");
+    badge.className = "badge note-badge";
+    badge.textContent = "재남님 코멘트";
+    nameRow.appendChild(badge);
+    row.appendChild(nameRow);
+    var bubble = document.createElement("div");
+    bubble.className = "bubble me note";
+    bubble.textContent = it.message == null ? "" : String(it.message);
+    row.appendChild(bubble);
+    var meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = formatTime(it.created_at) + " · 회의에 끼어들기";
+    row.appendChild(meta);
+    feedEl.appendChild(row);
+  }
+
   function appendAgentBubble(it, speaker, info) {
     var row = document.createElement("div");
     row.className = "row left";
@@ -753,6 +819,12 @@
       badge.className = "badge";
       badge.textContent = "회의 " + info.turn + "/" + info.max;
       nameRow.appendChild(badge);
+      if (info.comments && info.comments.length) {
+        var noteBadge = document.createElement("span");
+        noteBadge.className = "badge note-badge";
+        noteBadge.textContent = "코멘트 반영";
+        nameRow.appendChild(noteBadge);
+      }
     }
     row.appendChild(nameRow);
 
@@ -764,11 +836,18 @@
       var details = document.createElement("details");
       details.className = "ctx";
       var summary = document.createElement("summary");
-      summary.textContent = "주제: " + (info.topic || "") + (info.prev ? " · 직전 의견 보기" : "");
+      summary.textContent = "주제: " + (info.topic || "") + (info.prev ? " · 직전 의견 보기" : "") +
+        (info.comments && info.comments.length ? " · 재남님 코멘트 " + info.comments.length + "개" : "");
       details.appendChild(summary);
       var ctxBody = document.createElement("div");
       ctxBody.className = "ctx-body";
-      ctxBody.textContent = info.headerLine + (info.prev ? "\n\n(직전 의견) " + info.prev : "");
+      var ctxText = info.headerLine + (info.prev ? "\n\n(직전 의견) " + info.prev : "");
+      if (info.comments && info.comments.length) {
+        info.comments.forEach(function (c) {
+          ctxText += "\n\n[재남님 코멘트] " + c;
+        });
+      }
+      ctxBody.textContent = ctxText;
       details.appendChild(ctxBody);
       bubble.appendChild(details);
     }
@@ -804,13 +883,30 @@
     feedEl.appendChild(row);
   }
 
-  function appendItem(it) {
+  function appendItem(it, seenBroadcasts) {
+    seenBroadcasts = seenBroadcasts || {};
+
+    // 회의에 끼어든 재남님 코멘트
+    if (it.kind === "interjection") {
+      appendNoteBubble(it);
+      return;
+    }
+
     var isMeeting = !!it.meeting_id;
     var isAgentRoom = it.source === "agent-room";
     var isPickleSource = it.source === "pickle";
     var isWebSource = it.source === "web";
 
     if (!isMeeting) {
+      // 전체에게(단톡방 모드): 같은 broadcast_id의 두 항목 중 내 말풍선은 한 번만 보여준다
+      if (it.broadcast_id) {
+        if (!seenBroadcasts[it.broadcast_id]) {
+          seenBroadcasts[it.broadcast_id] = true;
+          appendMeBubble(it.message, formatTime(it.created_at) + " · 전체에게 보냄");
+        }
+        appendAgentBubble(it, isWebSource ? "muse" : "pickle", null);
+        return;
+      }
       // 내가 보낸 메시지 (오른쪽 노랑) + 상대 AI 답변/대기 말풍선
       if (isWebSource || isPickleSource) {
         var metaText = formatTime(it.created_at) + (it.status === "done" ? " · 답변 완료" : " · 전달됨");
@@ -833,10 +929,10 @@
     appendAgentBubble(it, meetingSpeaker, info);
   }
 
-  // 화면에 표시된 완료 항목은 acked=true 로 알려 준다 (오래된 항목 정리 기준).
+  // 화면에 표시된 완료 항목(과 코멘트)은 acked=true 로 알려 준다 (오래된 항목 정리 기준).
   function ackDisplayed() {
     items.forEach(function (it) {
-      if (it.status !== "done" || it.acked || ackInFlight[it.id]) return;
+      if ((it.status !== "done" && it.status !== "note") || it.acked || ackInFlight[it.id]) return;
       ackInFlight[it.id] = true;
       api("/api/muse-chat/ack", { method: "POST", body: { id: it.id } })
         .then(function () {
@@ -860,6 +956,31 @@
     meetingTurnsRow.hidden = currentTarget !== "meeting";
     updateTurnsUI();
     updatePlaceholder();
+    updateInterjectUI();
+  }
+
+  function updateInterjectUI() {
+    var hasMeeting = !!(activeMeeting && activeMeeting.meeting_id);
+    interjectBtn.disabled = !hasMeeting;
+    if (!hasMeeting) {
+      interjectInfo.textContent = "진행 중인 회의가 없어요";
+      return;
+    }
+    var topic = activeMeeting.topic || "회의";
+    var turnText = activeMeeting.turn_index
+      ? " (" + activeMeeting.turn_index + "/" + activeMeeting.max_turns + "턴)"
+      : "";
+    interjectInfo.textContent = (currentTarget === "interject" ? "→ " : "진행 중: ") + topic + turnText;
+  }
+
+  // 피드에서 진행 중인 회의가 사라지면(끝나면) 끼어들기 선택을 풀어 준다
+  function syncInterjectTarget() {
+    var hasMeeting = !!(activeMeeting && activeMeeting.meeting_id);
+    if (!hasMeeting && currentTarget === "interject") {
+      currentTarget = "pickle";
+      showToast("진행 중인 회의가 끝나서 '피클에게'로 돌아왔어요.");
+    }
+    updateTargetUI();
   }
 
   function updateTurnsUI() {
@@ -873,11 +994,14 @@
   function updatePlaceholder() {
     if (currentTarget === "muse") msgInput.placeholder = "메타 뮤즈에게 보낼 메시지";
     else if (currentTarget === "pickle") msgInput.placeholder = "피클AI에게 보낼 지시";
+    else if (currentTarget === "all") msgInput.placeholder = "피클AI와 메타 뮤즈 모두에게 보낼 메시지";
+    else if (currentTarget === "interject") msgInput.placeholder = "진행 중인 회의에 덧붙일 코멘트";
     else msgInput.placeholder = "자동 회의 주제 또는 안건";
   }
 
   targetButtons.forEach(function (btn) {
     btn.addEventListener("click", function () {
+      if (btn.disabled) return;
       currentTarget = btn.getAttribute("data-target");
       updateTargetUI();
     });
@@ -920,6 +1044,9 @@
     sendBtn.textContent = "…";
     var payload = { message: text, target: currentTarget };
     if (currentTarget === "meeting") payload.meeting_turns = meetingTurns;
+    if (currentTarget === "interject" && activeMeeting && activeMeeting.meeting_id) {
+      payload.meeting_id = activeMeeting.meeting_id;
+    }
     api("/api/agent-chat/send", { method: "POST", body: payload })
       .then(function () {
         msgInput.value = "";
@@ -933,6 +1060,7 @@
           return;
         }
         showToast(err.message || "전송에 실패했어요.");
+        if (currentTarget === "interject") loadFeed();
       })
       .finally(function () {
         sending = false;
